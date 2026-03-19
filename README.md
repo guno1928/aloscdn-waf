@@ -143,6 +143,71 @@ filter result: 1
 ruleset result: 2
 ```
 
+## Benchmark Comparison
+
+Compared ALOS against these GitHub libraries:
+
+- `expr-lang/expr`
+- `PaesslerAG/gval`
+- `Knetic/govaluate`
+- `kor44/gofilter`
+
+The benchmark uses the same workload fixtures across engines:
+
+- `10Ints2IPs`
+- `normalWorkload`
+- `heavyWorkload`
+- `moreHeavyWorkload`
+
+### Workload Definitions
+
+- `10Ints2IPs`
+	- 2 IPv4 CIDR checks: `ip.src`, `ip.dst`
+	- 10 integer equality checks: `srcPort`, `dstPort`, `statusCode`, `contentLength`, `tlsVersion`, `cipherSuite`, `rps`, `mbps`, `requestBytes`, `responseBytes`
+	- No string checks
+
+- `normalWorkload`
+	- 4 IPv4 CIDR checks: `ip.src`, `ip.dst`, `ip.src2`, `ip.dst2`
+	- 18 integer equality checks: `srcPort`, `dstPort`, `statusCode`, `contentLength`, `tlsVersion`, `cipherSuite`, `rps`, `mbps`, `requestBytes`, `responseBytes`, `bodyBytes`, `headerBytes`, `queryBytes`, `pathBytes`, `uriLength`, `hostLength`, `hopCount`, `asn`
+	- 3 string equality checks: `method == "GET"`, `host == "shop.example.com"`, `path == "/checkout"`
+	- 3 substring checks: `query contains "hello"`, `userAgent contains "world"`, `referer contains "token"`
+
+- `heavyWorkload`
+	- 6 IPv4 CIDR checks: `ip.src`, `ip.dst`, `ip.src2`, `ip.dst2`, `ip.src3`, `ip.dst3`
+	- 30 integer equality checks: `srcPort`, `dstPort`, `statusCode`, `contentLength`, `tlsVersion`, `cipherSuite`, `rps`, `mbps`, `requestBytes`, `responseBytes`, `bodyBytes`, `headerBytes`, `queryBytes`, `pathBytes`, `uriLength`, `hostLength`, `userAgentLength`, `cookieLength`, `refererLength`, `headerCount`, `cookieCount`, `queryArgCount`, `durationMs`, `upstreamMs`, `ttfbMs`, `retryCount`, `connectionCount`, `requestCount1m`, `hopCount`, `asn`
+	- 6 string equality checks: `method`, `host`, `path`, `cookie`, `contentType`, `accept`
+	- 6 substring checks: `query`, `userAgent`, `referer`, `acceptEncoding`, `acceptLanguage`, `cacheControl`
+
+- `moreHeavyWorkload`
+	- 12 IPv4 CIDR checks: `ip.src`, `ip.dst`, `ip.src2`, `ip.dst2`, `ip.src3`, `ip.dst3`, `ip.src4`, `ip.dst4`, `ip.src5`, `ip.dst5`, `ip.src6`, `ip.dst6`
+	- 60 integer equality checks: `srcPort`, `dstPort`, `statusCode`, `contentLength`, `tlsVersion`, `cipherSuite`, `rps`, `mbps`, `requestBytes`, `responseBytes`, `bodyBytes`, `headerBytes`, `queryBytes`, `pathBytes`, `uriLength`, `hostLength`, `userAgentLength`, `cookieLength`, `refererLength`, `headerCount`, `cookieCount`, `queryArgCount`, `durationMs`, `upstreamMs`, `ttfbMs`, `retryCount`, `connectionCount`, `requestCount1m`, `requestCount5m`, `requestCount1h`, `errorCount1m`, `errorCount5m`, `cacheHits1m`, `cacheMisses1m`, `botScore`, `threatScore`, `wafScore`, `rateLimitBurst`, `originStatus`, `ruleHits`, `anomalyScore`, `sessionAgeSec`, `ja3Hash`, `requestDepth`, `uploadBytes`, `downloadBytes`, `originBytes`, `edgeBytes`, `redirectCount`, `cacheTtlSec`, `geoCode`, `coloID`, `zoneID`, `serviceID`, `routeID`, `methodID`, `schemeID`, `protocolID`, `hopCount`, `asn`
+	- 10 string equality checks: `method`, `host`, `path`, `query`, `userAgent`, `referer`, `cookie`, `contentType`, `accept`, `acceptEncoding`
+	- 10 substring checks: `acceptLanguage`, `cacheControl`, `xForwardedFor`, `trueClientIP`, `xRequestedWith`, `forwardedProto`, `tlsSNI`, `ja3`, `ja4`, `country`
+
+Some of these placeholders no longer exist and only did exist to test speeds of larger field counts. The actual fields in `core/runtime_types.go` are more focused on the intended use case.
+
+In practical terms, the workloads scale from a small numeric-and-IP filter to progressively larger mixed filters that combine CIDR checks, integer equality, exact string matches, and substring searches.
+
+Linux Docker results on `linux/amd64` with `golang:1.26`:
+
+| Workload | ALOS | expr | gval | govaluate | kor44/gofilter |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `10Ints2IPs` | `5.401 ns/op` | `881.6 ns/op` | `4195 ns/op` | `2334 ns/op` | `369.2 ns/op` |
+| `normalWorkload` | `64.50 ns/op` | `1480 ns/op` | `13806 ns/op` | `5572 ns/op` | `1088 ns/op` |
+| `heavyWorkload` | `117.4 ns/op` | `2244 ns/op` | `25350 ns/op` | `9536 ns/op` | `1626 ns/op` |
+| `moreHeavyWorkload` | `196.4 ns/op` | `5135 ns/op` | `43754 ns/op` | `16802 ns/op` | `3327 ns/op` |
+
+Allocation profile from the same Linux Docker run:
+
+| Workload | ALOS | expr | gval | govaluate | kor44/gofilter |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `10Ints2IPs` | `0 allocs` | `3 allocs` | `34 allocs` | `23 allocs` | `0 allocs` |
+| `normalWorkload` | `0 allocs` | `3 allocs` | `115 allocs` | `47 allocs` | `0 allocs` |
+| `heavyWorkload` | `0 allocs` | `3 allocs` | `204 allocs` | `75 allocs` | `0 allocs` |
+| `moreHeavyWorkload` | `0 allocs` | `3 allocs` | `374 allocs` | `143 allocs` | `0 allocs` |
+
+These comparisons are compile-once, evaluate-many benchmarks. `expr`, `gval`, and `govaluate` use equivalent flat-field expressions with helper functions for CIDR and substring checks. `kor44/gofilter` uses its native Wireshark-style syntax.
+
 ## Current Status
 
 - Library code lives under `/core` for clean importing.
